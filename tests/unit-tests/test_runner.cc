@@ -96,6 +96,8 @@ TEST_LIST = {
 
     {"test_locked_table_typedefs", test_locked_table_typedefs},
     {"test_locked_table_move", test_locked_table_move},
+    {"test_locked_table_move_between_threads",
+     test_locked_table_move_between_threads},
     {"test_locked_table_unlock", test_locked_table_unlock},
     {"test_locked_table_info", test_locked_table_info},
     {"test_locked_table_clear", test_locked_table_clear},

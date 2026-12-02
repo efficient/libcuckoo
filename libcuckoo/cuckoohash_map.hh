@@ -16,7 +16,6 @@
 #include <limits>
 #include <list>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -867,8 +866,8 @@ private:
   using locks_list_t = std::list<locks_t, rebind_alloc<locks_t>>;
 
   // Retain every lock array for operations that selected it before a resize.
-  // The mutex protects list traversal and append while a full-table guard is
-  // active. Ordinary operations use only the atomically published pointer.
+  // Concurrent access to the list itself requires holding the entire current
+  // lock array. Other operations use the atomically published pointer.
   class all_locks_t {
     // List assignment can leave either list changed when it throws. Refresh
     // the published pointer on both the normal and exceptional paths.
@@ -915,7 +914,7 @@ private:
       other.publish();
     }
 
-    // Called during construction, or while the full-table guard owns mutex_.
+    // Called during construction, or while holding the entire current array.
     void push_back(locks_t &&locks) {
       list_.push_back(std::move(locks));
       current_.store(&list_.back(), std::memory_order_release);
@@ -929,11 +928,7 @@ private:
       return *current_.load(std::memory_order_acquire);
     }
 
-    std::unique_lock<std::mutex> lock() {
-      return std::unique_lock<std::mutex>(mutex_);
-    }
-
-    iterator end() noexcept { return list_.end(); }
+    iterator last() noexcept { return std::prev(list_.end()); }
 
   private:
     void publish() noexcept {
@@ -943,7 +938,6 @@ private:
 
     locks_list_t list_;
     std::atomic<locks_t *> current_{nullptr};
-    std::mutex mutex_;
   };
 
   // Classes for managing locked buckets. By storing and moving around sets of
@@ -986,18 +980,21 @@ private:
   };
 
   struct AllUnlocker {
-    void operator()(cuckoohash_map *map) {
-      for (auto it = first_locked; it != map->all_locks_.end(); ++it) {
-        locks_t &locks = *it;
-        for (spinlock &lock : locks) {
+    void operator()(cuckoohash_map *map) const {
+      const auto last_locked = map->all_locks_.last();
+      for (auto it = first_locked;; ++it) {
+        const bool last = it == last_locked;
+        for (spinlock &lock : *it) {
           lock.unlock();
         }
+        // Releasing the current array lets another thread append to the list.
+        if (last) {
+          return;
+        }
       }
-      list_lock.unlock();
     }
 
     typename all_locks_t::iterator first_locked;
-    std::unique_lock<std::mutex> list_lock;
   };
 
   using AllLocksManager = std::unique_ptr<cuckoohash_map, AllUnlocker>;
@@ -1212,23 +1209,21 @@ private:
   AllLocksManager lock_all(locked_table_mode) { return AllLocksManager(); }
 
   AllLocksManager lock_all(normal_mode) {
-    auto list_lock = all_locks_.lock();
-    // all_locks_ should never decrease in size, so if it is non-empty now, it
-    // will remain non-empty
     assert(!all_locks_.empty());
-    const auto first_locked = std::prev(all_locks_.end());
-    auto current_locks = first_locked;
-    while (current_locks != all_locks_.end()) {
-      locks_t &locks = *current_locks;
+    while (true) {
+      locks_t &locks = get_current_locks();
       for (spinlock &lock : locks) {
         lock.lock();
       }
-      ++current_locks;
+      if (&locks == &get_current_locks()) {
+        // Only an operation holding all current locks can append to the list.
+        return AllLocksManager(this, AllUnlocker{all_locks_.last()});
+      }
+      // A resize published a new array while we were acquiring the old one.
+      for (spinlock &lock : locks) {
+        lock.unlock();
+      }
     }
-    // Once we have taken all the locks of the "current" container, nobody
-    // else can do locking operations on the table.
-    return AllLocksManager(this,
-                           AllUnlocker{first_locked, std::move(list_lock)});
   }
 
   // lock_ind converts an index into buckets to an index into locks.
@@ -2247,12 +2242,11 @@ private:
   // designated the "current" one, and is published through an atomic pointer
   // used by all operations taking locks.
   // This container can be modified if either it is empty (which should only
-  // occur during construction), or if the modifying thread holds the list
-  // mutex and has taken all the locks on the existing "current" container. In
-  // the latter case, a modification must take place before a modification to
-  // the hashpower, so that other threads can detect the change and adjust
-  // appropriately. Marked mutable so that const methods can access and take
-  // locks.
+  // occur during construction), or while holding all the locks on the existing
+  // "current" container. In the latter case, a modification must take place
+  // before a modification to the hashpower, so that other threads can detect
+  // the change and adjust appropriately. Marked mutable so that const methods
+  // can access and take locks.
   mutable all_locks_t all_locks_;
 
   // We keep track of the number of remaining locks in the latest locks array,
