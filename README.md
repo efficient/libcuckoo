@@ -27,6 +27,10 @@ project requires CMake version >= 3.5.0. To install CMake on Ubuntu
 
     $ sudo apt-get update && sudo apt-get install cmake
 
+or on openSUSE
+
+    $ sudo zypper refresh && sudo zypper install cmake
+
 Building
 ==========
 
