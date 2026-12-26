@@ -23,7 +23,7 @@ Requirements
 ================
 
 A C++17-capable compiler and standard library are required. Configuring the
-project requires CMake version >= 3.5.0. To install CMake on Ubuntu
+project requires CMake version >= 3.8. To install CMake on Ubuntu
 
     $ sudo apt-get update && sudo apt-get install cmake
 
