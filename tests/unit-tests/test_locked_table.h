@@ -2,6 +2,7 @@
 
 void test_locked_table_typedefs();
 void test_locked_table_move();
+void test_locked_table_move_between_threads();
 void test_locked_table_unlock();
 void test_locked_table_info();
 void test_locked_table_clear();

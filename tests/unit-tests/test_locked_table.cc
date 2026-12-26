@@ -6,6 +6,7 @@
 #include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 
 #include "unit_test_util.hh"
@@ -75,6 +76,21 @@ void test_locked_table_move() {
     auto lt2(std::move(lt1));
     TEST_CHECK(it1 == it2);
   }
+}
+
+void test_locked_table_move_between_threads() {
+  IntIntTable tbl(1);
+  auto lt = tbl.lock_table();
+  std::thread worker([lt = std::move(lt)]() mutable {
+    lt.insert(7, 42);
+    lt.reserve(128);
+    lt.unlock();
+  });
+  worker.join();
+
+  TEST_CHECK(!lt.is_active());
+  auto relocked = tbl.lock_table();
+  TEST_CHECK(relocked.at(7) == 42);
 }
 
 void test_locked_table_unlock() {
