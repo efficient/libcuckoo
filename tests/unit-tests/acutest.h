@@ -1261,7 +1261,13 @@ acutest_run_(const struct acutest_test_* test, int index, int master_index)
             /* Parent: Wait until child terminates and analyze its exit code. */
             waitpid(pid, &exit_code, 0);
             if(WIFEXITED(exit_code)) {
-                state = (enum acutest_state_) WEXITSTATUS(exit_code);
+                int status = WEXITSTATUS(exit_code);
+                /* libcuckoo keeps the default ACUTEST_STATE_FAILED for unexpected
+                 * exit codes such as TSan's 66. Casting them directly to test
+                 * states would exclude them from Acutest's failure count. */
+                if(status == ACUTEST_STATE_SUCCESS || status == ACUTEST_STATE_SKIPPED) {
+                    state = (enum acutest_state_) status;
+                }
             } else if(WIFSIGNALED(exit_code)) {
                 char tmp[32];
                 const char* signame;

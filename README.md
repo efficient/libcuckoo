@@ -61,6 +61,11 @@ repository it builds.
 `-DBUILD_UNIT_TESTS=1`
 : build all tests in the `tests/unit-tests` directory
 
+`-DBUILD_SANITIZER_TESTS=OFF`
+: disable the additional `unit_tests_asan` and `unit_tests_tsan` builds.
+When unit tests are enabled, CMake builds each sanitizer variant by default
+if the compiler can compile and link it.
+
 `-DBUILD_UNIVERSAL_BENCHMARK=1`
 : build the universal benchmark in the `tests/universal-benchmark` directory.
 This benchmark allows you to test a variety of operations in arbitrary
