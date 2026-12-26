@@ -194,3 +194,26 @@ void test_resize_lock_array_publication() {
     TEST_CHECK(map.find(0) == 42);
   }
 }
+
+void test_size_concurrent_insert_erase() {
+  libcuckoo::cuckoohash_map<int, int> map(64);
+  std::atomic<bool> start{false};
+  std::thread writer([&] {
+    while (!start.load(std::memory_order_acquire)) {
+    }
+    for (int i = 0; i < 10000; ++i) {
+      map.insert(1, 1);
+      map.erase(1);
+    }
+  });
+
+  start.store(true, std::memory_order_release);
+  size_t observed_size = 0;
+  for (int i = 0; i < 10000; ++i) {
+    observed_size += map.size();
+  }
+  writer.join();
+
+  TEST_CHECK(observed_size <= 10000);
+  TEST_CHECK(map.size() == 0);
+}

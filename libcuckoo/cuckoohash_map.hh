@@ -830,7 +830,7 @@ private:
     }
 
     spinlock &operator=(const spinlock &other) noexcept {
-      elem_counter() = other.elem_counter();
+      set_elem_counter(other.elem_counter());
       is_migrated() = other.is_migrated();
       return *this;
     }
@@ -846,15 +846,25 @@ private:
       return !lock_.test_and_set(std::memory_order_acquire);
     }
 
-    counter_type &elem_counter() noexcept { return elem_counter_; }
-    counter_type elem_counter() const noexcept { return elem_counter_; }
+    counter_type elem_counter() const noexcept {
+      return elem_counter_.load(std::memory_order_relaxed);
+    }
+
+    void set_elem_counter(counter_type n) noexcept {
+      elem_counter_.store(n, std::memory_order_relaxed);
+    }
+
+    // Writers hold this spinlock, so a relaxed load and store suffice.
+    void add_to_elem_counter(counter_type delta) noexcept {
+      set_elem_counter(elem_counter() + delta);
+    }
 
     bool &is_migrated() noexcept { return is_migrated_; }
     bool is_migrated() const noexcept { return is_migrated_; }
 
   private:
     std::atomic_flag lock_;
-    counter_type elem_counter_;
+    std::atomic<counter_type> elem_counter_;
     bool is_migrated_;
   };
 
@@ -1413,7 +1423,7 @@ private:
                      const partial_t partial, K &&key, Args &&...val) {
     buckets_.setKV(bucket_ind, slot, partial, std::forward<K>(key),
                    std::forward<Args>(val)...);
-    ++get_current_locks()[lock_ind(bucket_ind)].elem_counter();
+    get_current_locks()[lock_ind(bucket_ind)].add_to_elem_counter(1);
   }
 
   // try_find_insert_bucket will search the bucket for the given key, and for
@@ -2111,7 +2121,7 @@ private:
   // well.
   void del_from_bucket(const size_type bucket_ind, const size_type slot) {
     buckets_.eraseKV(bucket_ind, slot);
-    --get_current_locks()[lock_ind(bucket_ind)].elem_counter();
+    get_current_locks()[lock_ind(bucket_ind)].add_to_elem_counter(-1);
   }
 
   // Empties the table, calling the destructors of all the elements it removes
@@ -2122,7 +2132,7 @@ private:
     // haven't already.
     num_remaining_lazy_rehash_locks(0);
     for (spinlock &lock : get_current_locks()) {
-      lock.elem_counter() = 0;
+      lock.set_elem_counter(0);
       lock.is_migrated() = true;
     }
   }
@@ -2863,12 +2873,12 @@ public:
       // Re-size the locks, and set the size to the stored size
       lt.maybe_resize_locks(lt.bucket_count());
       for (auto &lock : lt.get_current_locks()) {
-        lock.elem_counter() = 0;
+        lock.set_elem_counter(0);
       }
       size_type size;
       is.read(reinterpret_cast<char *>(&size), sizeof(size_type));
       if (size > 0) {
-        lt.get_current_locks()[0].elem_counter() = size;
+        lt.get_current_locks()[0].set_elem_counter(size);
       }
 
       double mlf;

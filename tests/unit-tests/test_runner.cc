@@ -151,6 +151,7 @@ TEST_LIST = {
     {"test_resize_on_non_relocatable_type",
      test_resize_on_non_relocatable_type},
     {"test_resize_lock_array_publication", test_resize_lock_array_publication},
+    {"test_size_concurrent_insert_erase", test_size_concurrent_insert_erase},
 
     {"test_user_exceptions", test_user_exceptions},
 
